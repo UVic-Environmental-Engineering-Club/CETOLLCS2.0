@@ -4,7 +4,7 @@
  * Blocking, RTOS-friendly controller for the pitch linear stepper motor.
  */
 
-#include "pitch_motor.h"
+#include <pitch_motor.h>
 #include "cmsis_os.h"
 #include <stdbool.h>
 #include <stdlib.h>

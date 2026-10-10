@@ -7,10 +7,19 @@
 
 
 typedef enum {
-    MOTOR_STATUS_OK = 0,
-    MOTOR_STATUS_INVALID_INPUT,
-    MOTOR_STATUS_OUT_OF_BOUNDS,
-    MOTOR_STATUS_RUNTIME_ERROR,
+    MOTOR_STATUS_OK = 0, // Operation completed successfully
+
+    MOTOR_STATUS_INVALID_INPUT, // Invalid pointer, argument, or parameter
+    MOTOR_STATUS_OUT_OF_BOUNDS, // Requested value is outside allowed limits
+    MOTOR_STATUS_NOT_INITIALIZED, // Motor used before initialization
+
+    MOTOR_STATUS_TIMEOUT, // Motor operation took too long
+    MOTOR_STATUS_SENSOR_ERROR, // Invalid or failed position/sensor feedback
+    MOTOR_STATUS_DRIVER_ERROR, // Motor driver, PWM, ADC, or HAL failure
+
+    MOTOR_STATUS_POSITION_ERROR, // Motor failed to reach or maintain position, or motor is in a position it should not be in.
+
+    MOTOR_STATUS_INTERNAL_ERROR // Unexpected software or internal state error
 } motor_result_t;
 
 typedef enum {

@@ -1,43 +1,53 @@
 /*
  * roll_motor.h
  *
- *  Created on: Sept 10, 2026
- *      Author: igorc
+ * Roll motor header file
  */
 
 #ifndef INC_ROLL_MOTOR_H_
 #define INC_ROLL_MOTOR_H_
 
 #include "main.h"
-#include <stdlib.h>
 #include "utils.h"
+#include <stdint.h>
+#include <stdlib.h>
 
-// Roll Motor Types	  ----------------------------------------------------------------------------
+// Roll Motor Types ---------------------------------------------------------
 typedef uint16_t roll_dma_type;
-typedef int roll_degree_unit; 
+typedef int roll_degree_unit;
 
-// PWM inlines 			  ----------------------------------------------------------------------------
+// PWM ----------------------------------------------------------------------
 #define ROLL_PWM_TIMER htim9
 #define ROLL_PWM_TIMER_CHANNEL TIM_CHANNEL_2
-#define ROLL_PWM_STEPS (__HAL_TIM_GET_AUTORELOAD(&ROLL_PWM_TIMER) + 1) // ARR + 1 (resolution)
+#define ROLL_PWM_STEPS (__HAL_TIM_GET_AUTORELOAD(&ROLL_PWM_TIMER) + 1U)
 
-// Direction inlines  ----------------------------------------------------------------------------
-#define ROLL_START_DIRECTION MOTOR_DIRECTION_CW
+// Direction
+#define ROLL_DIRECTION_START MOTOR_DIRECTION_CW
+#define ROLL_DIRECTION_DELAY_MS 100U
 
-// Pot inlines			  ----------------------------------------------------------------------------
-#define ROLL_POT_SAMPLE_SIZE 7U //how many samples for median
+// Potentiometer calibration: preserved from the old working code -------------
+#define ROLL_POT_SAMPLE_SIZE 7U
+#define ROLL_POT_SAMPLE_DELAY_MS 2U
+#define ROLL_ADC_AT_MIN_DEGREE 720U
+#define ROLL_ADC_AT_MAX_DEGREE 3610U
 
-// Duty cycle inlines	----------------------------------------------------------------------------
-#define ROLL_MAX_DUTY_CYCLE 0.5f
-#define ROLL_SLOWED_DUTY_CYCLE 0.25f
+#define ROLL_ADC_MIN 600U
+#define ROLL_ADC_MAX 3700U
+
+// Movement -----------------------------------------------------------------
+#define ROLL_MOVE_TIMEOUT_MS 10000U
+#define ROLL_DUTY_CYCLE_MAX 0.5f
+#define ROLL_DUTY_CYCLE_SLOWED 0.25f
 #define ROLL_SLOW_DOWN_DIFF 10U
 #define ROLL_POSITION_ERROR 2U
+#define ROLL_MIN_DEGREE 0U
+#define ROLL_MAX_DEGREE 180U
 
-// Global variables   ----------------------------------------------------------------------------
+// Global handles  ------------------------
 extern TIM_HandleTypeDef htim9;
 extern ADC_HandleTypeDef hadc3;
 
-// Functions			    ----------------------------------------------------------------------------
+// Functions ----------------------------------------------------------------------------
 /*
  * @brief initialize motor (pwm, direction, pot)
  * @param none
@@ -53,52 +63,45 @@ motor_result_t roll_init_motor(void);
 motor_result_t roll_stop(void);
 
 /*
+ * @brief sets the destination degree for the motor to move to
+ * @param roll_degree_unit target degree
+ * @retval motor_result_t enum of running rm_set_duty_cycle(0)
+ */
+motor_result_t roll_set_target(roll_degree_unit target_degree);
+
+/*
  * @brief set stm32 duty cycle
- * @param duty_cycle: desired duty cycle for pwm motor *RANGE: (0-1)*
+ * @param float duty_cycle: desired duty cycle for pwm motor *RANGE: (0-1)*
  * @retval motor_result_t enum
  */
 motor_result_t roll_set_duty_cycle(float duty_cycle);
 
 /*
  * @brief read the pot DMA as a median of values
- * @param result int to store result
+ * @param result roll_dma_type to store result
  * @retval motor_result_t enum
  */
-motor_result_t roll_read_pot_safe(roll_dma_type* result);
+motor_result_t roll_read_pot_safe(roll_dma_type *result);
 
 /*
  * @brief runs fn rm_read_pot_safe and returns result as degrees
- * @param result int to store result
+ * @param result roll_degree_unit to store result
  * @retval motor_result_t enum
  */
-motor_result_t roll_get_current_degree(roll_degree_unit* result);
+motor_result_t roll_get_current_degree(roll_degree_unit *result);
 
 /*
- * @brief getter for the current state of the roll motor
- * @param none 
- * @retval motor_states_t
+ * @brief getter for private target movement variable
+ * @param result roll_degree_unit to store result
+ * @retval motor_result_t enum
  */
-motor_states_t roll_get_state(void);
+motor_result_t roll_get_current_target(roll_degree_unit *result);
 
 /*
- * @brief transitions into recovery
- * @param fault type
- * @retval none
+ * @brief Blocking move of motor to a provided target degree
+ * @param roll_degree_unit target degree
+ * @retval motor_result_t enum
  */
-void roll_enter_recovery(motor_result_t fault_type); //not implemented
-
-/*
- * @brief transitions into emergency state
- * @param none
- * @retval none
- */
-void roll_enter_emergency(); //not implememented
-
-/*
- * @brief moves motor to a provided target degree
- * @param target degree
- * @retval motor_result_t
- */
-motor_result_t roll_move_to(roll_degree_unit target_degree);
+motor_result_t roll_move_to(roll_degree_unit target_degree); //needs to be refactored out
 
 #endif /* INC_ROLL_MOTOR_H_ */

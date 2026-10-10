@@ -17,12 +17,12 @@
   */
 /* USER CODE END Header */
 /* Includes ------------------------------------------------------------------*/
+#include <roll_motor_old.h>
 #include "main.h"
 #include "cmsis_os.h"
 
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
-#include "pitch_motor.h"
 
 /* USER CODE END Includes */
 
@@ -147,17 +147,27 @@ int main(void)
   MX_USART3_UART_Init();
   MX_USART6_UART_Init();
   /* USER CODE BEGIN 2 */
-  pitch_init_motor();
-  HAL_Delay(50);
 
-  while(1){
-	  HAL_Delay(10);
-	  pitch_move_to(90);
+  volatile motor_result_t roll_init_result;
+  volatile motor_result_t roll_move_result = MOTOR_STATUS_OK;
+  volatile motor_result_t roll_move_result2 = MOTOR_STATUS_OK;
 
-	  HAL_Delay(5);
-	  pitch_move_to(10);
-	  HAL_Delay(5);
+  roll_init_result = roll_init_motor();
+  if (roll_init_result == MOTOR_STATUS_OK) {
+      roll_move_result = roll_move_to(50);
+      HAL_Delay(100);
+      roll_move_result = roll_move_to(0);
+      HAL_Delay(100);
+      roll_move_result = roll_move_to(90);
+      HAL_Delay(100);
+      roll_move_result = roll_move_to(180);
+      HAL_Delay(100);
+      roll_move_result = roll_move_to(90);
+      //roll_move_result2 = roll_move_to(20);
   }
+
+  /* Put a debugger breakpoint on this line. */
+  (void)roll_stop();
   /* USER CODE END 2 */
 
   /* USER CODE BEGIN RTOS_MUTEX */
@@ -634,7 +644,7 @@ static void MX_TIM9_Init(void)
   htim9.Instance = TIM9;
   htim9.Init.Prescaler = 0;
   htim9.Init.CounterMode = TIM_COUNTERMODE_UP;
-  htim9.Init.Period = 65535;
+  htim9.Init.Period = 799;
   htim9.Init.ClockDivision = TIM_CLOCKDIVISION_DIV1;
   htim9.Init.AutoReloadPreload = TIM_AUTORELOAD_PRELOAD_DISABLE;
   if (HAL_TIM_PWM_Init(&htim9) != HAL_OK)
@@ -1128,9 +1138,8 @@ static void MX_GPIO_Init(void)
 }
 
 /* USER CODE BEGIN 4 */
-void HAL_TIM_PWM_PulseFinishedCallback(TIM_HandleTypeDef *htim)
-{
-    pitch_handle_pwm_pulse_finished(htim);
+void HAL_TIM_PWM_PulseFinishedCallback(TIM_HandleTypeDef *htim){
+    //pitch_handle_pwm_pulse_finished(htim);
 }
 /* USER CODE END 4 */
 
