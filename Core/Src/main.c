@@ -17,9 +17,13 @@
   */
 /* USER CODE END Header */
 /* Includes ------------------------------------------------------------------*/
-#include <roll_motor_old.h>
 #include "main.h"
 #include "cmsis_os.h"
+#include "FreeRTOS.h"
+#include "task.h"
+
+#include "roll_motor.h"
+#include "pitch_motor.h"
 
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
@@ -28,6 +32,12 @@
 
 /* Private typedef -----------------------------------------------------------*/
 /* USER CODE BEGIN PTD */
+
+typedef enum {
+	MOTOR_OP_OFF,
+	MOTOR_OP_SEQUENCE_TEST,
+	MOTOR_OP_NORMAL_OP,
+} motor_op_t;
 
 /* USER CODE END PTD */
 
@@ -66,7 +76,15 @@ UART_HandleTypeDef huart6;
 
 osThreadId defaultTaskHandle;
 /* USER CODE BEGIN PV */
+static motor_result_t roll_init_result;
+static motor_result_t roll_task_result = MOTOR_STATUS_OK;
 
+static motor_result_t pitch_init_result;
+static motor_result_t pitch_task_result = MOTOR_STATUS_OK;
+
+motor_op_t roll_op = MOTOR_OP_SEQUENCE_TEST;
+motor_op_t pitch_op = MOTOR_OP_SEQUENCE_TEST;
+motor_op_t pump_op = MOTOR_OP_SEQUENCE_TEST;
 /* USER CODE END PV */
 
 /* Private function prototypes -----------------------------------------------*/
@@ -106,7 +124,6 @@ void StartDefaultTask(void const * argument);
   */
 int main(void)
 {
-
   /* USER CODE BEGIN 1 */
 
   /* USER CODE END 1 */
@@ -147,27 +164,6 @@ int main(void)
   MX_USART3_UART_Init();
   MX_USART6_UART_Init();
   /* USER CODE BEGIN 2 */
-
-  volatile motor_result_t roll_init_result;
-  volatile motor_result_t roll_move_result = MOTOR_STATUS_OK;
-  volatile motor_result_t roll_move_result2 = MOTOR_STATUS_OK;
-
-  roll_init_result = roll_init_motor();
-  if (roll_init_result == MOTOR_STATUS_OK) {
-      roll_move_result = roll_move_to(50);
-      HAL_Delay(100);
-      roll_move_result = roll_move_to(0);
-      HAL_Delay(100);
-      roll_move_result = roll_move_to(90);
-      HAL_Delay(100);
-      roll_move_result = roll_move_to(180);
-      HAL_Delay(100);
-      roll_move_result = roll_move_to(90);
-      //roll_move_result2 = roll_move_to(20);
-  }
-
-  /* Put a debugger breakpoint on this line. */
-  (void)roll_stop();
   /* USER CODE END 2 */
 
   /* USER CODE BEGIN RTOS_MUTEX */
@@ -1139,8 +1135,56 @@ static void MX_GPIO_Init(void)
 
 /* USER CODE BEGIN 4 */
 void HAL_TIM_PWM_PulseFinishedCallback(TIM_HandleTypeDef *htim){
-    //pitch_handle_pwm_pulse_finished(htim);
+    pitch_handle_pwm_pulse_finished(htim);
 }
+
+// Testing Task Def ==================================================================
+static motor_result_t roll_sequence_result = MOTOR_STATUS_OK;
+static motor_result_t pitch_sequence_result = MOTOR_STATUS_OK;
+
+static void RollSequenceTestTask(void *argument) //for roll_op = MOTOR_ROLL_OP_SEQUENCE_TEST
+{
+    (void)argument;
+
+    const roll_degree_unit targets[] = {
+        10, 150, 90
+    };
+
+    for (size_t i = 0; i < sizeof(targets) / sizeof(targets[0]); i++) {
+
+        roll_sequence_result = roll_move_and_wait(targets[i]);
+
+        if (roll_sequence_result != MOTOR_STATUS_OK) {
+            break;
+        }
+    }
+
+    vTaskDelete(NULL);
+}
+
+static void PitchSequenceTestTask(void *argument)//for pitch_op = MOTOR_PITCH_OP_SEQUENCE_TEST
+{
+    (void)argument;
+
+    const pitch_distance_unit targets[] = {
+        60, 10, 80
+    };
+
+    for (size_t i = 0;
+         i < sizeof(targets) / sizeof(targets[0]);
+         i++) {
+
+        pitch_sequence_result = pitch_move_and_wait(targets[i]);
+
+        if (pitch_sequence_result != MOTOR_STATUS_OK) {
+            break;
+        }
+    }
+
+    vTaskDelete(NULL);
+}
+//=================================================================================
+
 /* USER CODE END 4 */
 
 /* USER CODE BEGIN Header_StartDefaultTask */
@@ -1150,16 +1194,83 @@ void HAL_TIM_PWM_PulseFinishedCallback(TIM_HandleTypeDef *htim){
   * @retval None
   */
 /* USER CODE END Header_StartDefaultTask */
-void StartDefaultTask(void const * argument)
+
+void StartDefaultTask(void const *argument)
 {
-  /* USER CODE BEGIN 5 */
-  /* Infinite loop */
-  for(;;)
-  {
-    osDelay(1);
-  }
-  /* USER CODE END 5 */
+    /* USER CODE BEGIN 5 */
+	if(roll_op != MOTOR_OP_OFF){
+		roll_init_result = roll_init_motor();
+	}
+	if(pump_op != MOTOR_OP_OFF){
+		pitch_init_result = pitch_init_motor();
+	}
+
+    BaseType_t created;
+
+    // ROLL MOTOR
+    if (roll_init_result == MOTOR_STATUS_OK || roll_op != MOTOR_OP_OFF)
+    {
+
+        created = xTaskCreate(
+            roll_task,
+            "RollTask",
+            512,
+            &roll_task_result,
+            tskIDLE_PRIORITY + 2,
+            NULL
+        );
+        configASSERT(created == pdPASS);
+
+        if(roll_op == MOTOR_ROLL_OP_SEQUENCE_TEST)
+        {//create roll motor sequence testing task
+        created = xTaskCreate(
+            RollSequenceTask,
+            "RollSequence",
+            512,
+            NULL,
+            tskIDLE_PRIORITY + 2,
+            NULL
+        );
+        configASSERT(created == pdPASS);
+
+        }
+    }
+
+    // PITCH MOTOR
+    if (pitch_init_result == MOTOR_STATUS_OK || pitch_op != MOTOR_OP_OFF)
+    {
+        created = xTaskCreate(
+            pitch_task,
+            "PitchTask",
+            512,
+            &pitch_task_result,
+            tskIDLE_PRIORITY + 2,
+            NULL
+        );
+        configASSERT(created == pdPASS);
+
+
+        if (pitch_op == MOTOR_ROLL_OP_SEQUENCE_TEST)
+        {//create pitch motor sequence testing task
+        created = xTaskCreate(
+            PitchSequenceTestTask,
+            "PitchSequence",
+            512,
+            NULL,
+            tskIDLE_PRIORITY + 2,
+            NULL
+        );
+        configASSERT(created == pdPASS);
+        }
+    }
+
+    for (;;) {
+        osDelay(10);
+    }
+
+    /* USER CODE END 5 */
 }
+
 
 /**
   * @brief  Period elapsed callback in non blocking mode

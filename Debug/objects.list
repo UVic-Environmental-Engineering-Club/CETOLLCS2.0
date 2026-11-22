@@ -1,6 +1,7 @@
 "./Core/Src/freertos.o"
 "./Core/Src/main.o"
 "./Core/Src/pitch_motor.o"
+"./Core/Src/pump_motor.o"
 "./Core/Src/roll_motor.o"
 "./Core/Src/stm32f4xx_hal_msp.o"
 "./Core/Src/stm32f4xx_hal_timebase_tim.o"

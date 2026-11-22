@@ -29,14 +29,14 @@ typedef int32_t pitch_step_unit;
 // Position inlines ---------------------------------------------------------*/
 //code is assuming home is 0 and motor moves away from that
 #define PITCH_MIN_POSITION_MM 6
-#define PITCH_MAX_POSITION_MM 91 //112
+#define PITCH_MAX_POSITION_MM 112
 
 // Motion profile inlines ---------------------------------------------------*/
 #define PITCH_HOME_STEP_FREQUENCY_HZ 5000U // 5 mm/s at 200 microsteps/mm
 #define PITCH_MIN_STEP_FREQUENCY_HZ 1500U   // 2.5 mm/s
 #define PITCH_MAX_STEP_FREQUENCY_HZ 5000U  // 15 mm/s
 #define PITCH_RAMP_DISTANCE_MM 20U // 20mm is the maximum ramp up/down distance
-#define PITCH_CONTROL_DELAY_MS 1U 
+#define PITCH_CONTROL_DELAY_MS 1U
 #define PITCH_HOME_DEBOUNCE_MS 5U
 
 // GPIO polarity inlines ----------------------------------------------------*/
@@ -64,6 +64,13 @@ motor_result_t pitch_init_motor(void);
 motor_result_t pitch_stop(void);
 
 /*
+ * @brief sets the destination degree for the motor to move to
+ * @param pitch_distance_unit target position
+ * @retval motor_result_t enum from checking if target is valid
+ */
+motor_result_t pitch_set_target(pitch_distance_unit target_position_mm);
+
+/*
  * @brief sets the step pulse frequency as value provided
  * @param uint32_t desired frequency (between set max/min)
  * @retval motor_result_t enum
@@ -85,7 +92,7 @@ motor_result_t pitch_home(void);
 motor_result_t pitch_get_current_position(pitch_distance_unit *result);
 
 /*
- * @brief getter for the current state of motor 
+ * @brief getter for the current state of motor
  * @param none
  * @retval motor_states_t enum
  */
@@ -106,11 +113,11 @@ void pitch_enter_recovery(motor_result_t fault_type);
 void pitch_enter_emergency();
 
 /*
- * @brief moves motor to a provided target distance away from home (mm)
- * @param none
- * @retval motor_result_t enum
+ * @brief main pitch task
+ * @param argument is a motor_result_t pointer
+ * @retval none
  */
-motor_result_t pitch_move_to(pitch_distance_unit target_position_mm);
+void pitch_task(void *argument);
 
 /*
  * @brief initialize motor (pwm, direction, pot)
@@ -118,5 +125,7 @@ motor_result_t pitch_move_to(pitch_distance_unit target_position_mm);
  * @retval rm_return enum
  */
 void pitch_handle_pwm_pulse_finished(TIM_HandleTypeDef *htim);
+
+motor_result_t pitch_move_and_wait(pitch_distance_unit target);
 
 #endif /* INC_PITCH_MOTOR_H_ */

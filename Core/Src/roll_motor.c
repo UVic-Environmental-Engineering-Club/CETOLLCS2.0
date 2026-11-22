@@ -4,8 +4,12 @@
  * Roll motor source file
  */
 
-#include <roll_motor.h>
+#include "roll_motor.h"
 #include <stdbool.h>
+#include <stdlib.h>
+
+#include "FreeRTOS.h"
+#include "task.h"
 
 // Private variables --------------------------------------------------------
 static volatile roll_dma_type roll_adc_buffer[1];
@@ -13,8 +17,7 @@ static bool roll_initialized = false;
 static motor_direction_t roll_direction = ROLL_DIRECTION_START;
 static volatile motor_states_t roll_state = MOTOR_STATE_UNINITIALIZED;
 
-static volatile int roll_current_target = 0UL;
-
+static volatile int roll_current_target = MOTOR_VALUE_NOT_INITIALIZED;
 
 // Private functions --------------------------------------------------------
 static motor_result_t roll_set_direction(motor_direction_t direction){
@@ -81,7 +84,7 @@ motor_result_t roll_init_motor(void){
         return MOTOR_STATUS_DRIVER_ERROR;
     }
 
-    HAL_Delay(20U); // allow the first ADC conversions to finish
+    vTaskDelay(pdMS_TO_TICKS(20)); // allow the first ADC conversions to finish
     roll_initialized = true;
     result = roll_get_current_degree(&current_degree);
     if (result != MOTOR_STATUS_OK){
@@ -95,6 +98,20 @@ motor_result_t roll_init_motor(void){
 
 motor_result_t roll_stop(void){
     return roll_set_duty_cycle(0.0f);
+}
+
+motor_result_t roll_set_target(roll_degree_unit target_degree){
+	if ((target_degree < ROLL_MIN_DEGREE) || (target_degree > ROLL_MAX_DEGREE)){
+		return MOTOR_STATUS_OUT_OF_BOUNDS;
+	}
+
+	if (!roll_initialized){
+		return MOTOR_STATUS_NOT_INITIALIZED;
+	}
+
+	roll_current_target = target_degree;
+
+	return MOTOR_STATUS_OK;
 }
 
 motor_result_t roll_set_duty_cycle(float duty_cycle){
@@ -126,7 +143,7 @@ motor_result_t roll_read_pot_safe(roll_dma_type *result){
 
     for (uint32_t i = 0U; i < ROLL_POT_SAMPLE_SIZE; i++){
         samples[i] = roll_adc_buffer[0];
-        HAL_Delay(ROLL_POT_SAMPLE_DELAY_MS);
+        vTaskDelay(pdMS_TO_TICKS(ROLL_POT_SAMPLE_DELAY_MS));
     }
 
     if (HAL_ADC_GetError(&hadc3) != HAL_ADC_ERROR_NONE){
@@ -175,79 +192,98 @@ motor_result_t roll_get_current_degree(roll_degree_unit *result){
     return MOTOR_STATUS_OK;
 }
 
-roll_degree_unit current_degree;
-    motor_direction_t direction;
-    motor_result_t result;
-    uint32_t start_time;
-    int difference;
-    float duty_cycle;
+void roll_task(void *argument){
+	motor_result_t* result = (motor_result_t*)argument;
+	*result = MOTOR_STATUS_OK;
 
-motor_result_t roll_move_to(roll_degree_unit target_degree){
+	int32_t difference = 0;
+	float duty_cycle;
+	roll_degree_unit current_degree;
 
-    if ((target_degree < ROLL_MIN_DEGREE) || (target_degree > ROLL_MAX_DEGREE)){
-        return MOTOR_STATUS_OUT_OF_BOUNDS;
-    }
-    if (!roll_initialized){
-        return MOTOR_STATUS_NOT_INITIALIZED;
-    }
+	if (!roll_initialized){
+		*result = MOTOR_STATUS_NOT_INITIALIZED;
+		vTaskDelete(NULL);
+		return;
+	}
 
-    (void)roll_stop();
-    result = roll_get_current_degree(&current_degree);
-    if (result != MOTOR_STATUS_OK){
-        return result;
-    }
-    roll_current_target = target_degree;
+	while(1){
+		vTaskDelay(pdMS_TO_TICKS(10));
+		if(roll_current_target != MOTOR_VALUE_NOT_INITIALIZED){ //there is a target degree
+			*result = roll_get_current_degree(&current_degree); //update degree
+			if (*result != MOTOR_STATUS_OK){
+				break;
+			}
 
-    difference = target_degree - current_degree;
-    if (abs(difference) <= ROLL_POSITION_ERROR){
-        return MOTOR_STATUS_OK;
-    }
+			difference = roll_current_target - current_degree;
+			if(abs(difference) <= ROLL_POSITION_ERROR){ //arrived
+				(void)roll_stop();
+				taskENTER_CRITICAL();
+				roll_current_target = MOTOR_VALUE_NOT_INITIALIZED;
+				taskEXIT_CRITICAL();
+				continue;
+			}
 
-    direction = (difference > 0) ? MOTOR_DIRECTION_CCW : MOTOR_DIRECTION_CW;
-    if (direction != roll_direction){
-        HAL_Delay(ROLL_DIRECTION_DELAY_MS); // coast before changing direction
-    }
-    result = roll_set_direction(direction);
-    if (result != MOTOR_STATUS_OK){
-        return result;
-    }
+			motor_direction_t desired_direction = (difference > 0)
+			        ? MOTOR_DIRECTION_CCW
+			        : MOTOR_DIRECTION_CW;
+			if (desired_direction != roll_direction) {
+				(void)roll_stop();
+				vTaskDelay(pdMS_TO_TICKS(ROLL_DIRECTION_DELAY_MS)); // coast before changing direction
+				*result = roll_set_direction(desired_direction);
+			}
+			if (*result != MOTOR_STATUS_OK){
+				break;
+			}
 
-    start_time = HAL_GetTick();
-    while (1){
-        result = roll_get_current_degree(&current_degree);
-        if (result != MOTOR_STATUS_OK){
-            break;
-        }
+			duty_cycle = ROLL_DUTY_CYCLE_MAX;
+			if (abs(difference) <= ROLL_SLOW_DOWN_DIFF){ //check if we need to slow down
+				duty_cycle = ROLL_DUTY_CYCLE_SLOWED;
+			}
 
-        difference = target_degree - current_degree;
-        if (abs(difference) <= ROLL_POSITION_ERROR){
-            result = MOTOR_STATUS_OK;
-            break;
-        }
+			*result = roll_set_duty_cycle(duty_cycle);
+			if (*result != MOTOR_STATUS_OK){
+				break;
+			}
 
-        //large overshoot error
-        if (((direction == MOTOR_DIRECTION_CW) && (difference > 0)) ||
-            ((direction == MOTOR_DIRECTION_CCW) && (difference < 0))){
-            result = MOTOR_STATUS_POSITION_ERROR;
-            break;
-        }
+		}
+	}
+	roll_current_target = MOTOR_VALUE_NOT_INITIALIZED;
+	(void)roll_stop();
 
-        if ((HAL_GetTick() - start_time) >= ROLL_MOVE_TIMEOUT_MS){
-            result = MOTOR_STATUS_TIMEOUT;
-            break;
-        }
-
-        duty_cycle = ROLL_DUTY_CYCLE_MAX;
-        if (abs(difference) <= ROLL_SLOW_DOWN_DIFF){
-            duty_cycle = ROLL_DUTY_CYCLE_SLOWED;
-        }
-
-        result = roll_set_duty_cycle(duty_cycle);
-        if (result != MOTOR_STATUS_OK){
-            break;
-        }
-    }
-
-    (void)roll_stop();
-    return result;
+	vTaskDelete(NULL);
 }
+
+//Testing function to make a call to move to certain position and wait
+motor_result_t roll_move_and_wait(roll_degree_unit target)
+{
+    motor_result_t result = roll_set_target(target);
+
+    if (result != MOTOR_STATUS_OK) {
+        return result;
+    }
+
+    TickType_t start = xTaskGetTickCount();
+
+    while ((xTaskGetTickCount() - start) <
+           pdMS_TO_TICKS(10000)) {
+
+        roll_degree_unit position;
+
+        result = roll_get_current_degree(&position);
+
+        if (result != MOTOR_STATUS_OK) {
+            return result;
+        }
+
+        if (abs((int)target - (int)position) <=
+            ROLL_POSITION_ERROR) {
+            return MOTOR_STATUS_OK;
+        }
+
+        vTaskDelay(pdMS_TO_TICKS(10));
+    }
+
+    (void)roll_stop();
+    return MOTOR_STATUS_RUNTIME_ERROR;
+}
+

@@ -98,10 +98,13 @@ motor_result_t roll_get_current_degree(roll_degree_unit *result);
 motor_result_t roll_get_current_target(roll_degree_unit *result);
 
 /*
- * @brief Blocking move of motor to a provided target degree
- * @param roll_degree_unit target degree
- * @retval motor_result_t enum
+ * @brief main roll task, runs closed loop controller checking current degree, desired degree and going there
+ * @param argument is a motor_result_t pointer
+ * @retval none
  */
-motor_result_t roll_move_to(roll_degree_unit target_degree); //needs to be refactored out
+void roll_task(void *argument);
+
+//testing function
+motor_result_t roll_move_and_wait(roll_degree_unit target);
 
 #endif /* INC_ROLL_MOTOR_H_ */
